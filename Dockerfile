@@ -1,6 +1,6 @@
 #
 # The MIT License
-# Copyright © 2024-2025 Agence du Numérique en Santé (ANS)
+# Copyright © 2024-2026 Agence du Numérique en Santé (ANS)
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
 # of this software and associated documentation files (the "Software"), to deal
@@ -34,7 +34,14 @@ RUN mvn $(cat /tmp/dateparm) clean package
 
 FROM eclipse-temurin:21.0.5_11-jdk
 COPY --from=builder /src/target/psc-esante-proxy-example-*.jar /usr/app/psc-esante-proxy-example.jar
+COPY docker-entrypoint.sh /usr/app/docker-entrypoint.sh
+# Create a writable copy of the JVM truststore owned by the daemon user,
+# so that the entrypoint script can import custom CA certificates at startup.
+RUN sed -i 's/\r$//' /usr/app/docker-entrypoint.sh \
+ && chmod +x /usr/app/docker-entrypoint.sh \
+ && cp "$JAVA_HOME/lib/security/cacerts" /usr/app/truststore.jks \
+ && chown daemon:daemon /usr/app/truststore.jks
 EXPOSE 8080
 USER daemon
 ENV LOG_LEVEL=INFO
-CMD ["java","-Dlogging.level.fr.gouv.ans=${LOG_LEVEL}","-Dspring.config.location=/usr/app/config/application.yml","-jar","/usr/app/psc-esante-proxy-example.jar"]
+ENTRYPOINT ["/usr/app/docker-entrypoint.sh"]

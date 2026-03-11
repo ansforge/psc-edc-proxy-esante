@@ -1,6 +1,6 @@
 #
 # The MIT License
-# Copyright © 2024-2025 Agence du Numérique en Santé (ANS)
+# Copyright © 2024-2026 Agence du Numérique en Santé (ANS)
 #
 # Permission is hereby granted, free of charge, to any person obtaining a copy
 # of this software and associated documentation files (the "Software"), to deal
@@ -86,9 +86,9 @@ psc:
   clients:
     client-id-of-test:
       type: SECRET
-      secret: my_client_secret
+      secret: fb0e0f6a-ead7-4cbf-afdc-2e783b2f0777
 # SECRET est un mécanisme pour permettre les requêtes CIBA en attendant la mise en place du mTLS ProSantéConnect
-    client-id2-of-test: 
+    client-id2-of-test:
       type: SECRET
       secret: the_other_client_secret
 # MTLS permet d'utiliser des certificats clients (un par client du proxy) pour faire les requêtes.

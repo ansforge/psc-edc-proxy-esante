@@ -1,0 +1,26 @@
+# Maven
+target/
+*.class
+*.jar
+*.war
+
+# Fichiers sensibles — certificats et clés privées
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Configuration de production (contient des mots de passe)
+config-prod/
+
+# IDE
+.vscode/
+.idea/
+*.iml
+.settings/
+.classpath
+.project
+
+# OS
+.DS_Store
+Thumbs.db

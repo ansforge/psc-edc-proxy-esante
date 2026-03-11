@@ -1,6 +1,6 @@
 /*
  * The MIT License
- * Copyright © 2024-2025 Agence du Numérique en Santé (ANS)
+ * Copyright © 2024-2026 Agence du Numérique en Santé (ANS)
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -46,10 +46,10 @@ public class TokenExchangeProcess {
   private static final String SUBJECT_ISSUER_KEY = "subject_issuer";
 
   private String clientId;
-  private CIBASession session;
+  private PSCSession session;
   private Credential cred;
 
-  public TokenExchangeProcess(String clientId, CIBASession session, Credential cred) {
+  public TokenExchangeProcess(String clientId, PSCSession session, Credential cred) {
     this.clientId = clientId;
     this.session = session;
     this.cred = cred;
@@ -62,7 +62,7 @@ public class TokenExchangeProcess {
       LOGGER
           .debug("Init token exchange on backend {}. Client id is {}", b.id(), clientId);
       URI exchangeURI = b.exchangeUri();
-      BearerAccessToken token = new BearerAccessToken(session.accessToken());
+      BearerAccessToken token = new BearerAccessToken(session.getAccessToken());
       TokenRequest exchangeReq =
           new TokenRequest.Builder(
                   exchangeURI,

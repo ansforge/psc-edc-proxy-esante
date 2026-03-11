@@ -1,6 +1,6 @@
 /*
  * The MIT License
- * Copyright © 2024-2025 Agence du Numérique en Santé (ANS)
+ * Copyright © 2024-2026 Agence du Numérique en Santé (ANS)
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -54,6 +54,7 @@ public class AbstractProxyIntegrationTest {
   protected static final String TEST_ACCESS_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE3Mjk2MjAwMDAsImlhdCI6MTUxNjIzOTAyMiwidHlwIjoiQmVhcmVyIiwiYXpwIjoiY2xpZW50LWlkLW9mLXRlc3QiLCJTdWJqZWN0TmFtZUlEIjoiNTAwMDAwMDAxODE1NjQ2L0NQQVQwMDA0NSIsInNlc3Npb25fc3RhdGUiOiJzZXNzaW9uLXN0YXRlLTI1Ni14eHgifQ.x6diw2iSK4eEbJVcyZOicoqX5v8ou8acnczOVRqLF50";
   protected static final String TEST_ID_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHAiOjE3Mjk2MjAwMDAsImlhdCI6MTUxNjIzOTAyMiwidHlwIjoiQmVhcmVyIiwiYXpwIjoiY2xpZW50LWlkLW9mLXRlc3QiLCJTdWJqZWN0TmFtZUlEIjoiNTAwMDAwMDAxODE1NjQ2L0NQQVQwMDA0NSIsInNlc3Npb25fc3RhdGUiOiJzZXNzaW9uLXN0YXRlLTI1Ni14eHgifQ.x6diw2iSK4eEbJVcyZOicoqX5v8ou8acnczOVRqLF50";
   protected static final String TEST_CLIENT_ID = "client-id-of-test";
+  protected static final String TEST_CLIENT_SECRET = "fb0e0f6a-ead7-4cbf-afdc-2e783b2f0777";
   protected static final String REFRESH_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyZWZyZXNoX2lkIjoibXktYXV0aC1yZXEtaWQtMjU1In0._kXdSg6CSbCGidMzlw2CWoZ37QeSLSg9WyLja1ToBs4";
   protected static final String SESSION_COOKIE_NAME = "proxy_session_id";
   protected static final int BACKEND_1_PORT = 8081;

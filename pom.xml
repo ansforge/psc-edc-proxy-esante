@@ -2,7 +2,7 @@
 <!--
 
     The MIT License
-    Copyright © 2024-2025 Agence du Numérique en Santé (ANS)
+    Copyright © 2024-2026 Agence du Numérique en Santé (ANS)
 
     Permission is hereby granted, free of charge, to any person obtaining a copy
     of this software and associated documentation files (the "Software"), to deal
@@ -222,6 +222,9 @@
             <exclude>**/*.png</exclude>
             <exclude>**/*.ico</exclude>
             <exclude>release.properties</exclude>
+            <exclude>.dockerignore</exclude>
+            <exclude>config-prod/**/*</exclude>
+            <exclude>certs/**/*</exclude>
           </excludes>
           <mapping>
             <gitattributes>SCRIPT_STYLE</gitattributes>

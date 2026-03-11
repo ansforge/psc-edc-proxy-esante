@@ -1,6 +1,6 @@
 /*
  * The MIT License
- * Copyright © 2024-2025 Agence du Numérique en Santé (ANS)
+ * Copyright © 2024-2026 Agence du Numérique en Santé (ANS)
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -47,7 +47,7 @@ public class BackendAuthenticationService {
   }
 
   
-  public BackendAuthentication authenticate(CIBASession session, String clientId) {
+  public BackendAuthentication authenticate(PSCSession session, String clientId) {
     Credential cred = pscCfg.getSecret(clientId);
     final BackendAuthentication backendAuthentication = new BackendAuthentication(cred);
     final TokenExchangeProcess tokenExchange = new TokenExchangeProcess(clientId, session, cred);

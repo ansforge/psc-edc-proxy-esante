@@ -1,6 +1,6 @@
 /*
  * The MIT License
- * Copyright © 2024-2025 Agence du Numérique en Santé (ANS)
+ * Copyright © 2024-2026 Agence du Numérique en Santé (ANS)
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -60,7 +60,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * Service de gestion de la session CIBA.
+ * Service de gestion de la session PSC.
+ * Supporte l'authentification via flux CIBA et flux Authorization Code.
  *
  * @author edegenetais
  */
@@ -77,7 +78,7 @@ public class PSCSessionService {
     this.cfg = cfg;
   }
 
-  public CIBASession cibaAuthentication(
+  public PSCSession cibaAuthentication(
       String bindingMessage, String nationalId, String clientId, String channel)
       throws IOException, ParseException, InterruptedException, ExecutionException {
 
@@ -135,18 +136,17 @@ public class PSCSessionService {
         
         LOGGER.debug("refreshToken : {}", refreshToken.toJSONString());
         LOGGER.debug("accessToken : {}", accessToken.toJSONString());
-        return new CIBASession(
-            accessToken.getValue(),
-            (int) accessToken.getLifetime(),
-            refreshToken.toString(),
-            Integer.valueOf(successResponse.toJSONObject().getAsString("refresh_expires_in")),
-            accessToken.getType().getValue(),
-            idToken.getParsedString(),
-            accessToken.toJSONObject().getAsString("scope"),
-            successResponse.toJSONObject().getAsString("session_state")
-        );
-      } else if(response.toErrorResponse().getErrorObject().getHTTPStatusCode() >= 502 && response.toErrorResponse().getErrorObject().getHTTPStatusCode() <= 504) {
-        throw new UnavailableBackend(response.toErrorResponse().getErrorObject().getHTTPStatusCode(),"Pro Santé Connect");
+      return new PSCSession(
+          accessToken.getValue(),
+          (int) accessToken.getLifetime(),
+          refreshToken.toString(),
+          Integer.valueOf(String.valueOf(successResponse.toJSONObject().get("refresh_expires_in"))),
+          accessToken.getType().getValue(),
+          idToken.getParsedString(),
+          (String) accessToken.toJSONObject().get("scope"),
+          (String) successResponse.toJSONObject().get("session_state"));
+      } else if(tokenResponse.toErrorResponse().getErrorObject().getHTTPStatusCode() >= 502 && tokenResponse.toErrorResponse().getErrorObject().getHTTPStatusCode() <= 504) {
+        throw new UnavailableBackend(tokenResponse.toErrorResponse().getErrorObject().getHTTPStatusCode(),"Pro Santé Connect");
       } else {
         LOGGER.error("Authentication failed : {}",tokenResponse.toErrorResponse().toJSONObject());
         throw new AuthenticationFailure(tokenResponse.toErrorResponse(),clientId,nationalId);
@@ -168,8 +168,8 @@ public class PSCSessionService {
       throw new TechnicalFailure("Échec lors du chargement des metadonnées PSC", e);
     }
   }
-  
-  public void logout(CIBASession session, String clientId) {
+
+  public void logout(PSCSession session, String clientId) {
     try {
       URI logoutUri = getMetadata().getEndSessionEndpointURI();
       JWT idTokenHint = session.idTokenAsJWT();

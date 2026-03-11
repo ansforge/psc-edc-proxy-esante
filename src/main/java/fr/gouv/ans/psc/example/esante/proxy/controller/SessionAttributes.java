@@ -1,6 +1,6 @@
 /*
  * The MIT License
- * Copyright © 2024-2025 Agence du Numérique en Santé (ANS)
+ * Copyright © 2024-2026 Agence du Numérique en Santé (ANS)
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -29,10 +29,12 @@ package fr.gouv.ans.psc.example.esante.proxy.controller;
  */
 public final class SessionAttributes {
 
-  public static final String CIBA_SESSION = "CIBA_sessionb";
+  public static final String PSC_SESSION = "psc_session";
   public static final String BACKEND_AUTH_ATTR = "backend_auth";
   public static final String CLIENT_ID = "client_id";
   public static final String NATIONAL_ID = "national_id";
   public static final String PROXY_API_SESSION = "proxy_api_session";
+  public static final String REDIRECT_URI = "redirect_uri";
+  public static final String POST_AUTH_REDIRECT = "post_auth_redirect";
   private SessionAttributes(){}
 }

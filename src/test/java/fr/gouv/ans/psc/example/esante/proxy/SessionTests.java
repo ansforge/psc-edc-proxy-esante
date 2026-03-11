@@ -1,6 +1,6 @@
 /*
  * The MIT License
- * Copyright © 2024-2025 Agence du Numérique en Santé (ANS)
+ * Copyright © 2024-2026 Agence du Numérique en Santé (ANS)
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -47,7 +47,7 @@ import reactor.core.publisher.Mono;
 @SpringBootTest(classes = {EsanteProxyApplication.class})
 @AutoConfigureWebTestClient(timeout = "PT30S")
 public class SessionTests extends AbstractProxyIntegrationTest {
-  private static final String MY_CLIENT_SECRET = "my_client_secret";
+  private static final String MY_CLIENT_SECRET = TEST_CLIENT_SECRET;
 
   @Test
   public void passingConnectQueryExhangesIDPTokens() {
@@ -61,7 +61,7 @@ public class SessionTests extends AbstractProxyIntegrationTest {
                     ID_NAT, 
                     "00", 
                     TEST_CLIENT_ID, 
-                    "CARD")),
+                    "MOBILE")),
             Connection.class
         )
         .exchange()
