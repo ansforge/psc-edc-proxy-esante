@@ -33,9 +33,15 @@ import fr.gouv.ans.psc.example.esante.proxy.service.PSCSession;
 import fr.gouv.ans.psc.example.esante.proxy.service.PSCSessionService;
 import fr.gouv.ans.psc.example.esante.proxy.service.TechnicalFailure;
 import fr.gouv.ans.psc.example.esante.proxy.service.TraceService;
+import fr.gouv.ans.psc.example.esante.proxy.config.ApplicationsConfiguration;
+import fr.gouv.ans.psc.example.esante.proxy.service.AppAuthenticationService;
+import fr.gouv.ans.psc.example.esante.proxy.service.ExchangeCodeService;
 import java.io.IOException;
 import java.net.URI;
+import java.util.Map;
 import java.util.concurrent.Callable;
+import org.springframework.http.MediaType;
+import org.springframework.web.server.ServerWebExchange;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -67,16 +73,68 @@ public class SessionController {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(SessionController.class);
 
+  private final AppAuthenticationService appAuthService;
+  private final ExchangeCodeService exchangeCodes;
+  private final ApplicationsConfiguration appsCfg;
+
   public SessionController(
       @Autowired PSCSessionService cibaService,
       @Autowired AuthorizationCodeFlowService authCodeService,
       @Autowired BackendAuthenticationService backendAuthService,
-      @Autowired TraceService traceSrv
+      @Autowired TraceService traceSrv,
+      @Autowired AppAuthenticationService appAuthService,
+      @Autowired ExchangeCodeService exchangeCodes,
+      @Autowired ApplicationsConfiguration appsCfg
   ) {
     this.cibaService = cibaService;
     this.authCodeService = authCodeService;
     this.backendAuthService = backendAuthService;
     this.traceSrv = traceSrv;
+    this.appAuthService = appAuthService;
+    this.exchangeCodes = exchangeCodes;
+    this.appsCfg = appsCfg;
+  }
+
+  /**
+   * Échange d'un code à usage unique (remis à l'application à la fin du flux Authorization Code)
+   * contre l'identifiant de session du proxy. Appel de serveur à serveur ; l'application
+   * s'authentifie par un JWT signé (RFC 7523) :
+   *
+   * <pre>
+   * POST /session/exchange   (application/x-www-form-urlencoded)
+   *   code=…&amp;client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer&amp;client_assertion=&lt;JWT&gt;
+   * 200 {"proxy_session_id": "…", "session_state": "…", "national_id": "…"}
+   * 401 {"error": "invalid_client"} · 400 {"error": "invalid_grant"}
+   * </pre>
+   */
+  @PostMapping(value = "/session/exchange", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+  public Mono<ResponseEntity<Map<String, Object>>> exchangeCode(ServerWebExchange exchange) {
+    return exchange
+        .getFormData()
+        .map(
+            form -> {
+              String appId;
+              try {
+                appId = appAuthService.authenticate(form.getFirst("client_assertion_type"), form.getFirst("client_assertion"));
+              } catch (AppAuthenticationService.AppAuthenticationFailure e) {
+                LOGGER.warn("Échange de code refusé (application non authentifiée) : {}", e.getMessage());
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.<String, Object>of("error", "invalid_client", "error_description", e.getMessage()));
+              }
+              try {
+                ExchangeCodeService.Pending p = exchangeCodes.consume(form.getFirst("code"), appId);
+                LOGGER.debug("Code échangé par l'application {}", appId);
+                Map<String, Object> body = new java.util.LinkedHashMap<>();
+                body.put("proxy_session_id", p.proxySessionId());
+                body.put("session_state", p.sessionState());
+                body.put("national_id", p.nationalId());
+                return ResponseEntity.ok(body);
+              } catch (ExchangeCodeService.InvalidCode e) {
+                LOGGER.warn("Échange de code refusé pour {} : {}", appId, e.getMessage());
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.<String, Object>of("error", "invalid_grant", "error_description", e.getMessage()));
+              }
+            });
   }
 
   @PostMapping("/connect")
@@ -96,6 +154,7 @@ public class SessionController {
     Callable<Session> sessionSupplier =
         () -> {
           try {
+            final long connectStart = System.nanoTime();
             String sessionId = webSession.getId();
             webSession.getAttributes().put(SessionAttributes.CLIENT_ID, connection.clientId());
             webSession.getAttributes().put(SessionAttributes.NATIONAL_ID, connection.nationalId());
@@ -105,10 +164,31 @@ public class SessionController {
                     connection.nationalId(),
                     connection.clientId(),
                     connection.channel());
+            // Mesure : de la réussite du /token PSC (fin du CIBA) à la fin de tous les token exchanges.
+            final long pscTokenObtainedAt = System.nanoTime();
             webSession.getAttributes().put(SessionAttributes.PSC_SESSION, pscSession);
 
             BackendAuthentication backendAuth =
                 this.backendAuthService.authenticate(pscSession, connection.clientId());
+            final long end = System.nanoTime();
+            LOGGER.info(
+                "[connect timing] client {} : PSC token -> fin des token exchanges = {} ms | /connect total = {} ms (dont CIBA = {} ms)",
+                connection.clientId(),
+                (end - pscTokenObtainedAt) / 1_000_000,
+                (end - connectStart) / 1_000_000,
+                (pscTokenObtainedAt - connectStart) / 1_000_000);
+            // Délai ressenti après la validation e-CPS : depuis l'auth_time du jeton PSC (horloge PSC,
+            // précision 1 s) jusqu'à maintenant (horloge locale). Fiable si les horloges sont synchronisées.
+            final java.time.Instant nowWall = java.time.Instant.now();
+            final long exchangesMs = (end - pscTokenObtainedAt) / 1_000_000;
+            pscSession.authTime().ifPresentOrElse(
+                authTime -> LOGGER.info(
+                    "[connect timing] validation e-CPS (auth_time PSC {}) -> fin des token exchanges ≈ {} ms "
+                        + "(dont jeton PSC -> fin des token exchanges = {} ms ; précision ±1 s, horloges PSC/locale)",
+                    authTime,
+                    java.time.Duration.between(authTime, nowWall).toMillis(),
+                    exchangesMs),
+                () -> LOGGER.info("[connect timing] auth_time absent du jeton PSC : délai après validation e-CPS non mesurable"));
             webSession.getAttributes().put(SessionAttributes.BACKEND_AUTH_ATTR, backendAuth);
 
             webSession.start();
@@ -144,10 +224,23 @@ public class SessionController {
       @RequestParam String state,
       @RequestParam String nonce,
       @RequestParam(required = false) String postAuthRedirect,
+      @RequestParam(required = false) String appId,
       @RequestAttribute(name = TraceHelper.BASE_TRACE_DATA_ATTR) BaseTraceData baseTraceData,
       WebSession webSession,
       ServerHttpResponse httpResponse) {
+    if (appId != null && !appAuthService.isKnown(appId)) {
+      return Mono.error(new ValidationException("Application inconnue : " + appId, clientId, null));
+    }
+    if (appId == null && postAuthRedirect != null && !appsCfg.sessionIdInRedirectAllowed()) {
+      return Mono.error(
+          new ValidationException("appId obligatoire : le retour avec proxy_session_id dans l'URL est désactivé.", clientId, null));
+    }
     try {
+      if (appId != null) {
+        // Mode code à usage unique : l'application devra s'authentifier pour obtenir la session
+        webSession.getAttributes().put(SessionAttributes.APP_ID, appId);
+        webSession.getAttributes().put(SessionAttributes.STATE, state);
+      }
       webSession.getAttributes().put(SessionAttributes.CLIENT_ID, clientId);
       webSession.getAttributes().put(SessionAttributes.REDIRECT_URI, redirectUri.toString());
       if (postAuthRedirect != null) {
@@ -203,6 +296,21 @@ public class SessionController {
                   null);
             }
             String postAuthRedirect = webSession.getAttribute(SessionAttributes.POST_AUTH_REDIRECT);
+            String appId = webSession.getAttribute(SessionAttributes.APP_ID);
+            if (postAuthRedirect != null && appId != null) {
+              // Code à usage unique au lieu de l'identifiant de session ; state renvoyé à l'application
+              String codeAppli = exchangeCodes.create(appId, sessionId, session.sessionState(), nationalId);
+              String state = webSession.getAttribute(SessionAttributes.STATE);
+              URI postRedirectUri =
+                  org.springframework.web.util.UriComponentsBuilder.fromUriString(postAuthRedirect)
+                      .queryParam("code", codeAppli)
+                      .queryParam("state", state)
+                      .encode()
+                      .build()
+                      .toUri();
+              LOGGER.debug("Retour vers l'application {} avec un code à usage unique", appId);
+              return ResponseEntity.status(HttpStatus.FOUND).location(postRedirectUri).build();
+            }
             if (postAuthRedirect != null) {
               StringBuilder redirectUrl = new StringBuilder(postAuthRedirect)
                   .append("?proxy_session_id=").append(sessionId)
@@ -222,6 +330,39 @@ public class SessionController {
           }
         };
     return Mono.fromCallable(sessionSupplier);
+  }
+
+  /**
+   * Renvoie la userinfo PSC de l'utilisateur de la session (données du professionnel, exercices,
+   * activités), obtenue auprès de PSC avec l'access token de la session. Si l'access token a
+   * expiré, PSC répond 401 : appeler <code>/refresh</code> puis réessayer.
+   */
+  @GetMapping("/userinfo")
+  public Mono<ResponseEntity<?>> userinfo(WebSession webSession) {
+    if (webSession == null || !webSession.isStarted()) {
+      return Mono.error(new UnauthorizedException("Session ID not found."));
+    }
+    Callable<ResponseEntity<?>> userInfoSupplier =
+        () -> {
+          String clientId = webSession.getAttribute(SessionAttributes.CLIENT_ID);
+          PSCSession pscSession = webSession.getAttribute(SessionAttributes.PSC_SESSION);
+          if (clientId == null || pscSession == null) {
+            throw new UnauthorizedException("No PSC session.");
+          }
+          try {
+            return ResponseEntity.ok(authCodeService.fetchUserInfo(clientId, pscSession));
+          } catch (AuthorizationCodeFlowService.UserInfoFailure e) {
+            HttpStatus status =
+                (e.getStatus() == 401 || e.getStatus() == 403)
+                    ? HttpStatus.UNAUTHORIZED
+                    : HttpStatus.BAD_GATEWAY;
+            return ResponseEntity.status(status)
+                .body(java.util.Map.of("error", e.getMessage()));
+          } catch (IOException | com.nimbusds.oauth2.sdk.ParseException e) {
+            throw new TechnicalFailure("Échec de l'appel userinfo PSC", e);
+          }
+        };
+    return Mono.fromCallable(userInfoSupplier);
   }
 
   @PostMapping("/refresh")

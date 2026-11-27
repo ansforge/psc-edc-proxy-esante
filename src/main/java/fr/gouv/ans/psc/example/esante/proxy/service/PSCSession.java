@@ -26,6 +26,9 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.nimbusds.jwt.JWT;
 import com.nimbusds.jwt.SignedJWT;
 import java.text.ParseException;
+import java.time.Instant;
+import java.util.Date;
+import java.util.Optional;
 
 /**
  * Représente une session PSC obtenue via authentification (CIBA ou Authorization Code).
@@ -98,6 +101,31 @@ public class PSCSession {
     } catch (ParseException ex) {
       throw new TechnicalFailure("Échec d'interprétation du jeton JWT idToken PSC", ex);
     }
+  }
+
+  /**
+   * Instant d'authentification de l'utilisateur selon PSC (claim <code>auth_time</code>, précision
+   * à la seconde), lu dans l'id_token puis, à défaut, dans l'access token. Vide s'il est absent
+   * ou illisible : sert uniquement aux traces de mesure.
+   */
+  public Optional<Instant> authTime() {
+    for (String jwt : new String[] {idToken, accessToken}) {
+      if (jwt == null) {
+        continue;
+      }
+      try {
+        Object value = SignedJWT.parse(jwt).getJWTClaimsSet().getClaim("auth_time");
+        if (value instanceof Date d) {
+          return Optional.of(d.toInstant());
+        }
+        if (value instanceof Number n) {
+          return Optional.of(Instant.ofEpochSecond(n.longValue()));
+        }
+      } catch (ParseException | RuntimeException ex) {
+        // jeton non JWT ou claim illisible : on essaie le suivant
+      }
+    }
+    return Optional.empty();
   }
   
   // Getters

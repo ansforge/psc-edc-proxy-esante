@@ -32,8 +32,13 @@ import com.nimbusds.oauth2.sdk.ResponseType;
 import com.nimbusds.oauth2.sdk.Scope;
 import com.nimbusds.oauth2.sdk.TokenRequest;
 import com.nimbusds.oauth2.sdk.TokenResponse;
+import com.nimbusds.jwt.JWTParser;
 import com.nimbusds.oauth2.sdk.auth.ClientAuthentication;
+import com.nimbusds.oauth2.sdk.auth.PKITLSClientAuthentication;
+import com.nimbusds.oauth2.sdk.http.HTTPRequest;
+import com.nimbusds.oauth2.sdk.http.HTTPResponse;
 import com.nimbusds.oauth2.sdk.token.BearerAccessToken;
+import com.nimbusds.openid.connect.sdk.UserInfoRequest;
 import com.nimbusds.oauth2.sdk.token.RefreshToken;
 import com.nimbusds.openid.connect.sdk.AuthenticationRequest;
 import com.nimbusds.openid.connect.sdk.OIDCTokenResponse;
@@ -46,6 +51,7 @@ import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.Charset;
 import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -240,6 +246,69 @@ public class AuthorizationCodeFlowService {
           "Token refresh failed : {}",
           tokenResponse.toErrorResponse().toJSONObject());
       throw new AuthenticationFailure(tokenResponse.toErrorResponse(), clientId, "");
+    }
+  }
+
+  /**
+   * Interroge l'endpoint userinfo de PSC avec l'access token de la session, en mTLS avec le
+   * certificat du client si celui-ci est de type MTLS (jeton lié au certificat).
+   *
+   * @param clientId L'identifiant du client de la session
+   * @param pscSession La session PSC (access token)
+   * @return Les claims userinfo (réponse JSON, ou contenu du JWT si PSC renvoie application/jwt)
+   * @throws UserInfoFailure si PSC refuse le jeton (401/403, par exemple jeton expiré)
+   */
+  public Map<String, Object> fetchUserInfo(String clientId, PSCSession pscSession)
+      throws IOException, ParseException {
+
+    OIDCProviderMetadata providerMetadata = getMetadata();
+    final Credential credential = this.cfg.getSecret(clientId);
+    if (credential == null) {
+      throw new UnknownClientId(clientId, "");
+    }
+    URI userInfoEndpoint = providerMetadata.getUserInfoEndpointURI();
+    if (userInfoEndpoint == null) {
+      throw new TechnicalFailure("Pas d'endpoint userinfo dans les métadonnées PSC", null);
+    }
+
+    HTTPRequest httpRequest =
+        new UserInfoRequest(userInfoEndpoint, new BearerAccessToken(pscSession.getAccessToken()))
+            .toHTTPRequest();
+    if (credential.buildAuth(clientId) instanceof PKITLSClientAuthentication mtls) {
+      httpRequest.setSSLSocketFactory(mtls.getSSLSocketFactory());
+    }
+    HTTPResponse httpResponse = httpRequest.send();
+
+    int status = httpResponse.getStatusCode();
+    if (status == 200) {
+      String contentType = httpResponse.getHeaderValue("Content-Type");
+      if (contentType != null && contentType.toLowerCase().startsWith("application/jwt")) {
+        try {
+          return JWTParser.parse(httpResponse.getBody()).getJWTClaimsSet().toJSONObject();
+        } catch (java.text.ParseException e) {
+          throw new TechnicalFailure("Réponse userinfo PSC (JWT) illisible", e);
+        }
+      }
+      return httpResponse.getBodyAsJSONObject();
+    } else if (status >= 502 && status <= 504) {
+      throw new UnavailableBackend(status, "Pro Santé Connect");
+    } else {
+      LOGGER.error("Userinfo PSC refusé : HTTP {} {}", status, httpResponse.getHeaderValue("WWW-Authenticate"));
+      throw new UserInfoFailure(status);
+    }
+  }
+
+  /** Échec de l'appel userinfo PSC (statut HTTP renvoyé par PSC). */
+  public static class UserInfoFailure extends RuntimeException {
+    private final int status;
+
+    public UserInfoFailure(int status) {
+      super("Échec de l'appel userinfo PSC (HTTP " + status + ")");
+      this.status = status;
+    }
+
+    public int getStatus() {
+      return status;
     }
   }
 }

@@ -62,6 +62,10 @@ public class APITokenFilter implements GlobalFilter {
       Route route = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_ROUTE_ATTR);
       String backendId = route.getId();
       BackendAccess access = backendAuth.findBackendToken(backendId);
+      if (access == null) {
+        // Backend optionnel dont le token exchange a échoué au /connect.
+        throw new UnauthorizedException("No token available for backend " + backendId + " in this session.");
+      }
       ServerHttpRequest req = exchange.getRequest().mutate().header("Authorization", access.authorizationHeader()).build();
       LoggerFactory.getLogger(APITokenFilter.class).debug("API Token filter applied for backend {}, session {}",backendId,session.getId());
       return chain.filter(exchange.mutate().request(req).build());

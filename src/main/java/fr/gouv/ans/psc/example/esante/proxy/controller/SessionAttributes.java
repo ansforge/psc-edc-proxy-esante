@@ -36,5 +36,9 @@ public final class SessionAttributes {
   public static final String PROXY_API_SESSION = "proxy_api_session";
   public static final String REDIRECT_URI = "redirect_uri";
   public static final String POST_AUTH_REDIRECT = "post_auth_redirect";
+  /** Application (mode code à usage unique) qui a lancé le flux Authorization Code. */
+  public static final String APP_ID = "app_id";
+  /** state OIDC reçu sur /authorize, renvoyé à l'application avec le code. */
+  public static final String STATE = "state";
   private SessionAttributes(){}
 }

@@ -118,15 +118,30 @@ public class PSCSessionService {
           new TokenRequest.Builder(tokenURI, clientAuthentication, new CIBAGrant(cibaRequestID))
               .build();
       TokenResponse tokenResponse = null;
+      // Mesures CIBA : intervalle imposé par PSC, nombre d'appels /token, durées.
+      final long cibaWaitStart = System.nanoTime();
+      int tokenCalls = 0;
+      long lastTokenCallMs = 0;
 
       do {
         Thread.sleep(Duration.ofSeconds(pollInterval));
         expiresIn -= pollInterval;
+        final long callStart = System.nanoTime();
         tokenResponse = OIDCTokenResponseParser.parse(tokenRequest.toHTTPRequest().send());
+        lastTokenCallMs = (System.nanoTime() - callStart) / 1_000_000;
+        tokenCalls++;
         LOGGER.debug("TokenResponse : {}", tokenResponse.toHTTPResponse().getBody());
         LOGGER.debug("ExpiresIn : {}", expiresIn);
         LOGGER.debug("tokenResponse Indicates Success : {}", tokenResponse.indicatesSuccess());
       } while (!tokenResponse.indicatesSuccess() && expiresIn >= 0);
+
+      LOGGER.info(
+          "[connect timing] CIBA {} : intervalle PSC = {} s, {} appel(s) /token, attente CIBA = {} ms (dernier appel /token = {} ms)",
+          tokenResponse.indicatesSuccess() ? "OK" : "ÉCHEC",
+          pollInterval,
+          tokenCalls,
+          (System.nanoTime() - cibaWaitStart) / 1_000_000,
+          lastTokenCallMs);
 
       if (tokenResponse.indicatesSuccess()) {
         OIDCTokenResponse successResponse = (OIDCTokenResponse) tokenResponse.toSuccessResponse();

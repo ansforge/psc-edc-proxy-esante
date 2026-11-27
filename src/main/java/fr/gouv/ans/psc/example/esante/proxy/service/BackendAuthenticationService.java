@@ -56,11 +56,31 @@ public class BackendAuthenticationService {
         .routes()
         .forEach(
             b -> {
-                  BackendAccess access = tokenExchange.getBackendAccessFromPSC(b);
-                  
+                  BackendAccess access;
+                  final long start = System.nanoTime();
+                  try {
+                    access = tokenExchange.getBackendAccessFromPSC(b);
+                    LOGGER.info(
+                        "[connect timing]   token exchange {} : OK en {} ms",
+                        b.id(), (System.nanoTime() - start) / 1_000_000);
+                  } catch (FunctionalError | TechnicalFailure | UnavailableBackend e) {
+                    LOGGER.info(
+                        "[connect timing]   token exchange {} : ÉCHEC en {} ms",
+                        b.id(), (System.nanoTime() - start) / 1_000_000);
+                    if (!b.exchangeOptional()) {
+                      throw e;
+                    }
+                    // Route optionnelle : la session est ouverte sans jeton pour ce backend,
+                    // ses appels /send seront refusés.
+                    LOGGER.warn(
+                        "Optional backend {} skipped for client {}: token exchange failed ({}).",
+                        b.id(), clientId, e.getMessage());
+                    return;
+                  }
+
                   backendAuthentication.switchBackendToken(b.id(), access);
                   LOGGER.debug("Token registered for {}",b.id());
-                  
+
             });
     return backendAuthentication;
   }

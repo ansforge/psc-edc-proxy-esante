@@ -96,3 +96,12 @@ psc:
       type: MTLS
       secret: CLIENTpass
       file: src/test/resources/client.edc.proxy.1.p12
+
+# Applications autorisées à échanger un code à usage unique (JWT signé, RFC 7523).
+# Clé privée de test : src/test/resources/test-app-key.pk8.pem (tests uniquement).
+proxy-auth:
+  audience: psc-edc-proxy
+  code-ttl-seconds: 30
+  applications:
+    test-app:
+      public-key-file: src/test/resources/test-app-key.pub.pem
