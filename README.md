@@ -41,8 +41,141 @@
 1. Expiration de session (Remplacer le composant ReactiveMapSessionRepository (Gestion des sessions en mémoire pour l'exemple)
    par le composant ReactiveRedisIndexedSessionRepository pour gérer nativement l'expiration de session et émettre les évenements SessionDestroyedEvent
 2. Revocation des jeton d'API à l'expiration de session et à la déconnexion
-3. Rafaichissement des jetons d'API si nécessaire.
+3. Rafaichissement automatique des jetons d'API (le rafraîchissement explicite est possible par `POST /refresh`, voir plus bas).
 4. Persistance des traces.
+
+# Évolutions de la branche `feature/proxy-dmp-desir-auth-appli`
+
+Cette branche ajoute au proxy le flux Authorization Code de Pro Santé Connect et sa sécurisation, les routes vers les API DMP et DESIR, et des traces de performance du flux CIBA. Le détail (configuration, choix, mesures) se trouve dans [MODIFICATIONS-2026-11-23.md](MODIFICATIONS-2026-11-23.md).
+
+## Endpoints du proxy
+
+| Endpoint | Rôle | Statut |
+|---|---|---|
+| `POST /connect` | Authentification PSC par le flux CIBA | existant |
+| `GET /authorize` | Lance le flux Authorization Code : redirige le navigateur vers la mire PSC | **nouveau** |
+| `GET /callback` | Retour de PSC : échange du code PSC, token exchanges, ouverture de la session | **nouveau** |
+| `POST /session/exchange` | Échange du code à usage unique contre la session du proxy (de serveur à serveur) | **nouveau** |
+| `GET /userinfo` | Userinfo PSC de l'utilisateur de la session (en mTLS) | **nouveau** |
+| `POST /refresh` | Rafraîchit le jeton PSC et refait les token exchanges | **nouveau** |
+| `/send/<route>/**` | Appel d'une API aval avec le jeton d'API de la session | existant, nouvelles routes |
+| `DELETE /disconnect` | Déconnexion | existant |
+| `GET /traces` | Traces au format JSON | existant |
+
+La session du proxy est portée par le cookie `proxy_session_id` (durée maximale : `spring.session.timeout`, 4 h).
+
+## 1. Flux Authorization Code (code flow) PSC
+
+En plus du flux CIBA, le proxy peut conduire une authentification PSC « navigateur » pour le compte d'un logiciel :
+
+1. le logiciel redirige le navigateur vers `GET /authorize?clientId=…&redirectUri=…&state=…&nonce=…&postAuthRedirect=…&appId=…` ;
+2. le proxy redirige vers la mire PSC (e-CPS, MIE…) ;
+3. PSC rappelle `GET /callback` : le proxy échange le code PSC contre les jetons en mTLS avec le certificat du client, réalise les token exchanges des routes, puis ouvre la session ;
+4. le proxy redirige le navigateur vers `postAuthRedirect` (voir §2).
+
+`POST /refresh` permet de renouveler l'access token PSC (et les jetons d'API) sans nouvelle authentification. `GET /userinfo` renvoie les claims userinfo PSC de la session, utiles pour alimenter les assertions des API (VIHF) ; les jetons eux-mêmes ne sont jamais exposés.
+
+## 2. Sécurisation du code flow : code à usage unique et JWT signé
+
+**Problème de départ :** le proxy renvoyait `proxy_session_id` dans l'URL de retour. Cet identifiant vaut jeton au porteur (accès à `/send` pendant 4 h) et peut fuiter (historique, journaux, en-tête `Referer`).
+
+**Mode sécurisé**, activé par le paramètre `appId` de `/authorize` :
+
+- `/callback` redirige vers `postAuthRedirect?code=…&state=…` : code aléatoire de 256 bits, valable 30 s, **à usage unique**, lié à l'application ; le `state` OIDC est renvoyé pour vérification ;
+- le logiciel échange ce code de serveur à serveur :
+
+  ```
+  POST /session/exchange   (application/x-www-form-urlencoded)
+    code=…
+    client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+    client_assertion=<JWT signé>
+  → 200 {"proxy_session_id": "…", "session_state": "…", "national_id": "…"}
+  → 401 invalid_client | 400 invalid_grant
+  ```
+
+- le logiciel s'authentifie par un **JWT signé** (`private_key_jwt`, RFC 7523), ES256 ou RS256 : `iss` = `sub` = identifiant de l'application, `aud` = audience du proxy, durée de vie ≤ 5 min, `jti` à usage unique. Le proxy vérifie la signature avec la clé publique déclarée ;
+- **JWT exigé sur chaque appel** : pour une session ouverte avec `appId`, `/send/**`, `/userinfo`, `/refresh` et `/disconnect` exigent l'en-tête `Client-Assertion: <JWT neuf>`. Sinon : 401 `invalid_client` et rien n'est transmis à l'API. L'en-tête est retiré avant la transmission. Un `proxy_session_id` volé ne suffit donc plus.
+
+Les sessions CIBA et les sessions Authorization Code sans `appId` ne sont pas concernées.
+
+```yaml
+proxy-auth:
+  audience: psc-edc-proxy
+  code-ttl-seconds: 30
+  allow-session-id-in-redirect: false   # refuse l'ancien retour (proxy_session_id dans l'URL)
+  applications:
+    mon-logiciel:
+      public-key-file: /usr/app/config/mon-logiciel.pub.pem
+```
+
+Sans section `proxy-auth`, le comportement historique est conservé.
+
+## 3. Routes DMP et DESIR, token exchange par route
+
+Nouvelles routes de référence (environnements de test) :
+
+| Route | Appel proxy | API aval | Token exchange |
+|---|---|---|---|
+| `dmp` | `/send/dmp/**` | `…/si-dmp-server/v2/services/**` (API LPS DMP) | IdP DMP, `scope` `API_LPS_DMP`, `subject_token_type` jwt |
+| `desir` | `/send/desir`, `/send/desir/**` | `…/lps/**` (Ameli : INSi…) | IdP Ameli, `scope` `all`, `subject_token_type` jwt |
+
+Le token exchange (RFC 8693) est désormais **paramétrable par route** dans `spring.cloud.gateway.routes[].metadata` :
+
+| Métadonnée | Défaut | Effet |
+|---|---|---|
+| `token-exchange-endpoint` | — (obligatoire) | URL du token exchange, contrôlée au démarrage |
+| `token-exchange-scope` | pas de `scope` | paramètre `scope` |
+| `token-exchange-subject-issuer` | `psc` | `""` = paramètre non envoyé |
+| `token-exchange-subject-token-type` | `…:access_token` | URN du `subject_token_type` |
+| `token-exchange-optional` | `false` | un échec ignore la route au lieu de faire échouer la connexion |
+| `token-exchange-p12-file` / `-p12-password` | certificat de la session | certificat dédié au token exchange |
+| `token-exchange-client-id` | `client_id` de la session | `client_id` dédié |
+
+Sans ces métadonnées, une route garde le comportement d'origine. La réponse du token exchange est lue de façon générique (`id_token`, `refresh_token` facultatifs).
+
+Filtres recommandés, pour ne transmettre aux API ni le cookie du proxy ni les en-têtes `X-Forwarded-*` (rejetés par le service bus d'Ameli) :
+
+```yaml
+spring:
+  cloud:
+    gateway:
+      default-filters:
+        - RemoveRequestHeader=Cookie
+      x-forwarded:
+        enabled: false
+      forwarded:
+        enabled: false
+```
+
+Les API DMP et Ameli utilisent des certificats serveur IGC-Santé : leurs autorités de certification doivent être ajoutées au truststore (voir « Autorités de certification »).
+
+## 4. Traces de performance du flux CIBA (polling)
+
+Le `/connect` journalise en `INFO` des lignes préfixées par `[connect timing]` :
+
+```
+[connect timing] CIBA OK : intervalle PSC = 5 s, 3 appel(s) /token, attente CIBA = 15437 ms (dernier appel /token = 267 ms)
+[connect timing]   token exchange dmp : OK en 329 ms
+[connect timing]   token exchange desir : OK en 704 ms
+[connect timing] client <client_id> : PSC token -> fin des token exchanges = 1382 ms | /connect total = 20692 ms (dont CIBA = 19310 ms)
+[connect timing] validation e-CPS (auth_time PSC 10:22:41Z) -> fin des token exchanges ≈ 2312 ms (...)
+```
+
+- **polling CIBA** : intervalle imposé par PSC, nombre d'appels `/token`, durée totale de l'attente et du dernier appel ;
+- **token exchanges** : durée de chacun, OK ou ÉCHEC ;
+- **délai ressenti après validation sur l'e-CPS** : calculé à partir du claim `auth_time` du jeton PSC (précision ±1 s).
+
+Ces traces ne couvrent pas encore le flux Authorization Code (`/callback`).
+
+## Tests
+
+93 tests, dont les nouveaux : `AuthorizationCodeFlowTests` (code flow, `/userinfo`, code à usage unique, JWT signé), `ExchangeCodeServiceTest`, `BackendTest`, `BackendAuthenticationServiceTest`, `PSCSessionAuthTimeTest`. La clé `src/test/resources/test-app-key.*.pem` est réservée aux tests.
+
+```bash
+mvn -B package -Dlicense.skip=true
+```
+
+`-Dlicense.skip=true` : la vérification des en-têtes de licence échouait déjà sur `main` (voir « Build »).
 
 # Build
 

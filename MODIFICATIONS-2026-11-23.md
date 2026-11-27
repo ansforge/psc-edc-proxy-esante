@@ -1,6 +1,6 @@
 # Modifications du proxy — du 23 au 27/11/2026
 
-Branche : `appmod/java-upgrade-20260819092910` — **rien n'est commité**.
+Branche : `feature/proxy-dmp-desir-auth-appli` (commits `e4bb7f8` et `dd7809b`). Synthèse dans le [README](README.md).
 
 Mis à jour le 27/11/2026 : §9 à §14 ajoutés, §4 et §6 actualisés.
 
