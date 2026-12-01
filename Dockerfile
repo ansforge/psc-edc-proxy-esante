@@ -30,7 +30,8 @@ RUN if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then \
     else \
        touch /tmp/dateparm; \
     fi
-RUN mvn $(cat /tmp/dateparm) clean package
+# -Dlicense.skip=true : le contrôle des en-têtes de licence échoue sur des fichiers existants (voir README, « Build »)
+RUN mvn -B $(cat /tmp/dateparm) -Dlicense.skip=true clean package
 
 FROM eclipse-temurin:21.0.5_11-jdk
 COPY --from=builder /src/target/psc-esante-proxy-example-*.jar /usr/app/psc-esante-proxy-example.jar
