@@ -121,6 +121,63 @@ public class AuthorizationCodeFlowTests extends AbstractProxyIntegrationTest {
   }
 
   @Test
+  public void authorizeWithPromptLoginForwardsPromptToPSC() {
+    testClient
+        .get()
+        .uri(
+            b ->
+                b.path("/authorize")
+                    .queryParam("clientId", TEST_CLIENT_ID)
+                    .queryParam("redirectUri", REDIRECT_URI)
+                    .queryParam("state", "my-state")
+                    .queryParam("nonce", "my-nonce")
+                    .queryParam("prompt", "login")
+                    .build())
+        .exchange()
+        .expectStatus()
+        .isFound()
+        .expectHeader()
+        .valueMatches("Location", "https://wallet\\.bas\\.psc\\.esante\\.gouv\\.fr/auth.*[?&]prompt=login(&.*)?$");
+  }
+
+  @Test
+  public void authorizeWithoutPromptDoesNotForcePrompt() {
+    testClient
+        .get()
+        .uri(
+            b ->
+                b.path("/authorize")
+                    .queryParam("clientId", TEST_CLIENT_ID)
+                    .queryParam("redirectUri", REDIRECT_URI)
+                    .queryParam("state", "my-state")
+                    .queryParam("nonce", "my-nonce")
+                    .build())
+        .exchange()
+        .expectStatus()
+        .isFound()
+        .expectHeader()
+        .value("Location", location -> Assertions.assertFalse(location.contains("prompt="), location));
+  }
+
+  @Test
+  public void authorizeWithUnsupportedPromptGives400() {
+    testClient
+        .get()
+        .uri(
+            b ->
+                b.path("/authorize")
+                    .queryParam("clientId", TEST_CLIENT_ID)
+                    .queryParam("redirectUri", REDIRECT_URI)
+                    .queryParam("state", "my-state")
+                    .queryParam("nonce", "my-nonce")
+                    .queryParam("prompt", "none")
+                    .build())
+        .exchange()
+        .expectStatus()
+        .isBadRequest();
+  }
+
+  @Test
   public void authorizeWithUnknownClientIdGives404() {
     testClient
         .get()
@@ -195,6 +252,52 @@ public class AuthorizationCodeFlowTests extends AbstractProxyIntegrationTest {
             .withFormParam("code", WireMock.equalTo(AUTH_CODE)));
 
     killSession(testClient, session.proxySessionId());
+  }
+
+  /**
+   * Nouvelle connexion depuis un navigateur dont la session est déjà authentifiée (changement
+   * d'utilisateur) : le proxy ne réutilise pas cette session, que d'autres postes peuvent encore utiliser.
+   */
+  @Test
+  public void authorizeWithAuthenticatedSessionStartsNewSession() {
+    String premiere = authorizeAndGetSessionCookie(TEST_CLIENT_ID, REDIRECT_URI);
+    testClient
+        .get()
+        .uri(b -> b.path("/callback").queryParam("code", AUTH_CODE).build())
+        .cookie(SESSION_COOKIE_NAME, premiere)
+        .exchange()
+        .expectStatus()
+        .isOk();
+
+    // Même navigateur, nouvelle connexion : le cookie est expiré et le navigateur renvoyé sur /authorize
+    org.springframework.test.web.reactive.server.FluxExchangeResult<Void> relance =
+        testClient
+            .get()
+            .uri(
+                b ->
+                    b.path("/authorize")
+                        .queryParam("clientId", TEST_CLIENT_ID)
+                        .queryParam("redirectUri", REDIRECT_URI)
+                        .queryParam("state", "state-b")
+                        .queryParam("nonce", "nonce-b")
+                        .queryParam("prompt", "login")
+                        .build())
+            .cookie(SESSION_COOKIE_NAME, premiere)
+            .exchange()
+            .expectStatus()
+            .isFound()
+            .expectHeader()
+            .valueMatches("Location", "^/authorize\\?.*prompt=login.*")
+            .returnResult(Void.class);
+    ResponseCookie expire = relance.getResponseCookies().getFirst(SESSION_COOKIE_NAME);
+    Assertions.assertNotNull(expire, "le cookie de session doit être expiré");
+    Assertions.assertEquals(0, expire.getMaxAge().getSeconds(), "cookie expiré (Max-Age=0)");
+
+    // Le navigateur revient sans cookie : nouvelle session, distincte de la première
+    String seconde = authorizeAndGetSessionCookie(TEST_CLIENT_ID, REDIRECT_URI);
+    Assertions.assertNotEquals(premiere, seconde, "la nouvelle connexion a sa propre session");
+
+    killSession(testClient, premiere);
   }
 
   @Test

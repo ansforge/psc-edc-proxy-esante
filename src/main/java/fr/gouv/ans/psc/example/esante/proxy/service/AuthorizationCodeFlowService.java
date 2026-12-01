@@ -97,8 +97,23 @@ public class AuthorizationCodeFlowService {
   public URI buildAuthorizationCodeFlowURI(
       String clientId, URI redirectUri, String state, String nonce)
       throws IOException, ParseException {
+    return buildAuthorizationCodeFlowURI(clientId, redirectUri, state, nonce, false);
+  }
 
-    LOGGER.debug("Building authorization code flow URI for client {}", clientId);
+  /**
+   * Génère l'URI d'autorisation pour le flux Authorization Code, en forçant au besoin une nouvelle
+   * authentification.
+   *
+   * @param forceLogin {@code true} : ajoute {@code prompt=login} (OpenID Connect Core 1.0 § 3.1.2.1) ; PSC
+   *     redemande l'authentification même si le navigateur a déjà une session SSO, ce qui permet à un
+   *     autre utilisateur de se connecter depuis le même navigateur (changement d'utilisateur sur un poste
+   *     partagé)
+   */
+  public URI buildAuthorizationCodeFlowURI(
+      String clientId, URI redirectUri, String state, String nonce, boolean forceLogin)
+      throws IOException, ParseException {
+
+    LOGGER.debug("Building authorization code flow URI for client {} (forceLogin={})", clientId, forceLogin);
 
     OIDCProviderMetadata providerMetadata = getMetadata();
     final Credential credential = this.cfg.getSecret(clientId);
@@ -107,7 +122,7 @@ public class AuthorizationCodeFlowService {
       throw new UnknownClientId(clientId, "");
     }
 
-    AuthenticationRequest authRequest =
+    AuthenticationRequest.Builder builder =
         new AuthenticationRequest.Builder(
                 new ResponseType(ResponseType.Value.CODE),
                 new Scope("openid", "scope_all"),
@@ -116,10 +131,12 @@ public class AuthorizationCodeFlowService {
             .state(new com.nimbusds.oauth2.sdk.id.State(state))
             .nonce(new com.nimbusds.openid.connect.sdk.Nonce(nonce))
             .endpointURI(providerMetadata.getAuthorizationEndpointURI())
-            .acrValues(List.of(new ACR("eidas1")))
-            .build();
+            .acrValues(List.of(new ACR("eidas1")));
+    if (forceLogin) {
+      builder.prompt(new com.nimbusds.openid.connect.sdk.Prompt(com.nimbusds.openid.connect.sdk.Prompt.Type.LOGIN));
+    }
 
-    return authRequest.toURI();
+    return builder.build().toURI();
   }
 
   /**

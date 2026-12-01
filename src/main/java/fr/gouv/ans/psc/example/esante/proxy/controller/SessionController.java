@@ -76,6 +76,7 @@ public class SessionController {
   private final AppAuthenticationService appAuthService;
   private final ExchangeCodeService exchangeCodes;
   private final ApplicationsConfiguration appsCfg;
+  private final org.springframework.web.server.session.WebSessionIdResolver sessionIdResolver;
 
   public SessionController(
       @Autowired PSCSessionService cibaService,
@@ -84,8 +85,10 @@ public class SessionController {
       @Autowired TraceService traceSrv,
       @Autowired AppAuthenticationService appAuthService,
       @Autowired ExchangeCodeService exchangeCodes,
-      @Autowired ApplicationsConfiguration appsCfg
+      @Autowired ApplicationsConfiguration appsCfg,
+      @Autowired org.springframework.web.server.session.WebSessionIdResolver sessionIdResolver
   ) {
+    this.sessionIdResolver = sessionIdResolver;
     this.cibaService = cibaService;
     this.authCodeService = authCodeService;
     this.backendAuthService = backendAuthService;
@@ -225,9 +228,29 @@ public class SessionController {
       @RequestParam String nonce,
       @RequestParam(required = false) String postAuthRedirect,
       @RequestParam(required = false) String appId,
+      @RequestParam(required = false) String prompt,
       @RequestAttribute(name = TraceHelper.BASE_TRACE_DATA_ATTR) BaseTraceData baseTraceData,
       WebSession webSession,
+      ServerWebExchange exchange,
       ServerHttpResponse httpResponse) {
+    // Le navigateur présente une session déjà authentifiée (cookie proxy_session_id) : une nouvelle
+    // connexion ne doit pas la réutiliser, sinon elle remplacerait les jetons de l'utilisateur précédent,
+    // que d'autres postes peuvent encore utiliser (changement d'utilisateur sur un poste partagé). Le
+    // navigateur oublie ce cookie et revient sur /authorize : la connexion obtient une session neuve ;
+    // l'ancienne reste intacte pour ceux qui la référencent.
+    if (webSession.getAttribute(SessionAttributes.PSC_SESSION) != null) {
+      LOGGER.debug("/authorize avec une session déjà authentifiée : nouvelle session pour cette connexion");
+      sessionIdResolver.expireSession(exchange);
+      String query = exchange.getRequest().getURI().getRawQuery();
+      httpResponse.setStatusCode(HttpStatus.FOUND);
+      httpResponse.getHeaders().setLocation(URI.create(exchange.getRequest().getPath().value() + (query != null ? "?" + query : "")));
+      return httpResponse.setComplete();
+    }
+    // prompt=login (seule valeur admise) : PSC redemande l'authentification malgré une session SSO du
+    // navigateur, pour qu'un autre utilisateur puisse se connecter depuis le même navigateur
+    if (prompt != null && !"login".equals(prompt)) {
+      return Mono.error(new ValidationException("prompt : seule la valeur « login » est admise.", clientId, null));
+    }
     if (appId != null && !appAuthService.isKnown(appId)) {
       return Mono.error(new ValidationException("Application inconnue : " + appId, clientId, null));
     }
@@ -246,7 +269,8 @@ public class SessionController {
       if (postAuthRedirect != null) {
         webSession.getAttributes().put(SessionAttributes.POST_AUTH_REDIRECT, postAuthRedirect);
       }
-      URI authUri = authCodeService.buildAuthorizationCodeFlowURI(clientId, redirectUri, state, nonce);
+      URI authUri =
+          authCodeService.buildAuthorizationCodeFlowURI(clientId, redirectUri, state, nonce, "login".equals(prompt));
       httpResponse.setStatusCode(HttpStatus.FOUND);
       httpResponse.getHeaders().setLocation(authUri);
     } catch (IOException | com.nimbusds.oauth2.sdk.ParseException e) {
