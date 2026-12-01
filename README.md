@@ -68,10 +68,20 @@ La session du proxy est portée par le cookie `proxy_session_id` (durée maximal
 
 En plus du flux CIBA, le proxy peut conduire une authentification PSC « navigateur » pour le compte d'un logiciel :
 
-1. le logiciel redirige le navigateur vers `GET /authorize?clientId=…&redirectUri=…&state=…&nonce=…&postAuthRedirect=…&appId=…` ;
+1. le logiciel redirige le navigateur vers `GET /authorize?clientId=…&redirectUri=…&state=…&nonce=…&postAuthRedirect=…&appId=…[&prompt=login]` ;
 2. le proxy redirige vers la mire PSC (e-CPS, MIE…) ;
 3. PSC rappelle `GET /callback` : le proxy échange le code PSC contre les jetons en mTLS avec le certificat du client, réalise les token exchanges des routes, puis ouvre la session ;
 4. le proxy redirige le navigateur vers `postAuthRedirect` (voir §2).
+
+**Changement d'utilisateur depuis le même navigateur** (poste partagé) :
+
+- `prompt=login` (paramètre facultatif de `/authorize`, seule valeur admise ; sinon 400) est transmis à PSC, qui
+  redemande l'authentification au lieu de reconnecter l'utilisateur précédent par sa session SSO.
+- Un navigateur qui arrive sur `/authorize` avec une session déjà authentifiée (cookie `proxy_session_id`) n'est
+  pas rattaché à cette session : le proxy expire le cookie et le renvoie sur `/authorize` (mêmes paramètres), la
+  nouvelle connexion obtient une **session neuve**. L'ancienne reste intacte pour les postes qui la référencent.
+  Sans cela, les jetons du nouvel utilisateur remplaçaient ceux du précédent dans sa session, encore utilisée
+  par ses autres postes (refus DMP `DMPInvalidNameID` : VIHF et jeton PSC d'identifiants nationaux différents).
 
 `POST /refresh` permet de renouveler l'access token PSC (et les jetons d'API) sans nouvelle authentification. `GET /userinfo` renvoie les claims userinfo PSC de la session, utiles pour alimenter les assertions des API (VIHF) ; les jetons eux-mêmes ne sont jamais exposés.
 
@@ -169,7 +179,7 @@ Ces traces ne couvrent pas encore le flux Authorization Code (`/callback`).
 
 ## Tests
 
-93 tests, dont les nouveaux : `AuthorizationCodeFlowTests` (code flow, `/userinfo`, code à usage unique, JWT signé), `ExchangeCodeServiceTest`, `BackendTest`, `BackendAuthenticationServiceTest`, `PSCSessionAuthTimeTest`. La clé `src/test/resources/test-app-key.*.pem` est réservée aux tests.
+97 tests, dont les nouveaux : `AuthorizationCodeFlowTests` (code flow, `/userinfo`, code à usage unique, JWT signé, `prompt=login`, session neuve pour une nouvelle connexion), `ExchangeCodeServiceTest`, `BackendTest`, `BackendAuthenticationServiceTest`, `PSCSessionAuthTimeTest`. La clé `src/test/resources/test-app-key.*.pem` est réservée aux tests.
 
 ```bash
 mvn -B package -Dlicense.skip=true
