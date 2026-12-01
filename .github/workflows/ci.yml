@@ -33,11 +33,34 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-  
+    # Publication de l'image sur le registre GitHub (ghcr.io)
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+
     steps:
     - uses: actions/checkout@v4
+    - name: Tags
+      run: |
+        echo "IMAGE=${IMAGE,,}" >> "$GITHUB_ENV"
+        echo "BRANCHE=$(echo "${GITHUB_REF_NAME}" | sed 's#[^A-Za-z0-9._-]#-#g')" >> "$GITHUB_ENV"
+        echo "COURT=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
     # La construction de l'image compile le proxy et exécute ses tests (Maven, étape builder)
     - name: Build docker image
-      run: docker buildx build . --load --tag fr.gouv.ans.psc.example.esante.proxy:${GITHUB_SHA}
+      run: >
+        docker buildx build . --load
+        --label org.opencontainers.image.source=https://github.com/${{ github.repository }}
+        --label org.opencontainers.image.revision=${GITHUB_SHA}
+        --tag "${IMAGE}:${BRANCHE}" --tag "${IMAGE}:${COURT}"
     - name: Check image
-      run: docker image inspect fr.gouv.ans.psc.example.esante.proxy:${GITHUB_SHA} --format 'Image {{.Id}} ({{.Size}} octets)'
+      run: docker image inspect "${IMAGE}:${COURT}" --format 'Image {{.Id}} ({{.Size}} octets)'
+    # Push sur une branche : publication (jamais pour une pull request)
+    - name: Publish image
+      if: github.event_name != 'pull_request'
+      run: |
+        echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        docker push "${IMAGE}:${BRANCHE}"
+        docker push "${IMAGE}:${COURT}"
+        echo "Publiée : ${IMAGE}:${BRANCHE} et ${IMAGE}:${COURT}" >> "$GITHUB_STEP_SUMMARY"
