@@ -48,6 +48,10 @@
 
 Cette branche ajoute au proxy le flux Authorization Code de Pro Santé Connect et sa sécurisation, les routes vers les API DMP et DESIR, et des traces de performance du flux CIBA. Le détail (configuration, choix, mesures) se trouve dans [MODIFICATIONS-2026-11-23.md](MODIFICATIONS-2026-11-23.md).
 
+Application de démonstration qui utilise ces évolutions (connexion PSC, session nomade, INSi, DMP, ordonnance
+numérique) : [deii-lgo-session-nomade-web](https://github.com/ansforge/deii-lgo-session-nomade-web) (branche
+`feature/poc-lps-web`), et son client lourd [deii-session-nomade-client-lourd](https://github.com/ansforge/deii-session-nomade-client-lourd).
+
 ## Endpoints du proxy
 
 | Endpoint | Rôle | Statut |
