@@ -230,6 +230,14 @@ java -Dlogging.level.fr.gouv.ans=<LEVEL> -Dspring.config.location=/path/to/cfg/a
 
 ## En déployant l'image docker
 
+L'image de cette branche est publiée sur le registre GitHub à chaque push :
+`ghcr.io/ansforge/psc-edc-proxy-esante:feature-proxy-dmp-desir-auth-appli` (et une étiquette par commit).
+Les exemples ci-dessous utilisent le nom local `ans.gouv.fr/psc-edc-proxy-esante` (image construite avec
+`docker build`) : le remplacer par le nom publié.
+
+Déploiement complet **proxy + application de démonstration** (docker-compose, configuration et certificats
+montés en volume, points d'attention) : [deii-lgo-session-nomade-web, dossier deploiement](https://github.com/ansforge/deii-lgo-session-nomade-web/tree/feature/poc-lps-web/deploiement).
+
 Pour déployer le proxy sous forme de container Docker, il faut lui fournir un fichier de configuration monté
 sur le chemin `/usr/app/config/application.yml`.
 
