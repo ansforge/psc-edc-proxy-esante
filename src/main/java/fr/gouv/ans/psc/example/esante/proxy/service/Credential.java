@@ -60,6 +60,15 @@ public record Credential(CredentialType type, String secret, String file) {
     type.validate(secret, file);
   }
 
+  /**
+   * Le {@code toString()} généré d'un record affiche tous ses champs, dont le secret (mot de passe du
+   * certificat ou secret du client) : il était écrit dans les journaux (DEBUG, appels /send). Secret masqué.
+   */
+  @Override
+  public String toString() {
+    return "Credential[type=" + type + ", secret=" + (secret == null ? "null" : "***") + ", file=" + file + "]";
+  }
+
   public ClientAuthentication buildAuth(String clientId) {
     return this.type.buildAuth(clientId, this);
   }
