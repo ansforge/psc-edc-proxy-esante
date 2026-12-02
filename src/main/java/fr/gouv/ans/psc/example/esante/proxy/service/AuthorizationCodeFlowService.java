@@ -181,7 +181,11 @@ public class AuthorizationCodeFlowService {
       BearerAccessToken accessToken = successResponse.getOIDCTokens().getBearerAccessToken();
       RefreshToken refreshToken = successResponse.getOIDCTokens().getRefreshToken();
 
-      LOGGER.debug("Successfully obtained tokens via Authorization Code Flow");
+      // Durées seulement (jamais les jetons) : expires_in de l'access token PSC, refresh_expires_in (inactivité
+      // restante de la session PSC, plafonnée par sa durée maximale)
+      LOGGER.debug(
+          "Successfully obtained tokens via Authorization Code Flow (expires_in={} s, refresh_expires_in={} s)",
+          accessToken.getLifetime(), successResponse.toJSONObject().get("refresh_expires_in"));
 
       return new PSCSession(
           accessToken.getValue(),
@@ -242,7 +246,9 @@ public class AuthorizationCodeFlowService {
       BearerAccessToken accessToken = successResponse.getOIDCTokens().getBearerAccessToken();
       RefreshToken newRefreshToken = successResponse.getOIDCTokens().getRefreshToken();
 
-      LOGGER.debug("Successfully refreshed access token");
+      LOGGER.debug(
+          "Successfully refreshed access token (expires_in={} s, refresh_expires_in={} s)",
+          accessToken.getLifetime(), successResponse.toJSONObject().get("refresh_expires_in"));
 
       return new PSCSession(
           accessToken.getValue(),

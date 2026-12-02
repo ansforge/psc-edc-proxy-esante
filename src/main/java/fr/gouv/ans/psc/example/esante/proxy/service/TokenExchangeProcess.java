@@ -94,7 +94,10 @@ public class TokenExchangeProcess {
                   ? Math.min(renewalTime, refreshTokenLifetime.longValue())
                   : refreshTokenLifetime.longValue();
         }
-        LOGGER.debug("Token exchange succeeded for backend {}.", b.id());
+        // Durées seulement (jamais le jeton) : validité du jeton d'API, non renouvelé automatiquement par /send
+        LOGGER.debug(
+            "Token exchange succeeded for backend {} (expires_in={} s, refresh_expires_in={} s).",
+            b.id(), accessTokenValue.getLifetime(), refreshTokenLifetime);
         return new BackendAccess(accessToken, renewalTime, refreshToken);
       } else if(reponse.toErrorResponse().getErrorObject().getHTTPStatusCode() >= 502 && reponse.toErrorResponse().getErrorObject().getHTTPStatusCode()<=504) {
         throw new UnavailableBackend(reponse.toErrorResponse().getErrorObject().getHTTPStatusCode(), b.id()+" token exchange");
