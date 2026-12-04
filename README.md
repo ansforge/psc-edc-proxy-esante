@@ -87,6 +87,28 @@ En plus du flux CIBA, le proxy peut conduire une authentification PSC « navigat
   Sans cela, les jetons du nouvel utilisateur remplaçaient ceux du précédent dans sa session, encore utilisée
   par ses autres postes (refus DMP `DMPInvalidNameID` : VIHF et jeton PSC d'identifiants nationaux différents).
 
+**Portée du défaut corrigé (code flow uniquement, avec ou sans session nomade)** :
+
+- La session du proxy est identifiée par le cookie `proxy_session_id` (`CookieWebSessionIdResolver`). En code
+  flow, c'est le **navigateur** qui passe par `/authorize` et `/callback` : il reçoit ce cookie et le renvoie à
+  toute connexion suivante, quelle que soit l'application.
+- Avant la correction, `/callback` remplaçait les jetons PSC et d'API (`PSC_SESSION`, `BACKEND_AUTH_ATTR`) d'une
+  session déjà authentifiée, sans contrôle. Le défaut touchait donc aussi deux applications utilisant le même
+  proxy dans **le même profil de navigateur** (les cookies sont communs aux onglets et fenêtres d'un profil) :
+  A se connecte à l'appli 1 (session S1, mémorisée par l'appli 1), B se connecte à l'appli 2 dans un autre
+  onglet ; le navigateur présente S1, qui reçoit les jetons de B et le `clientId` de l'appli 2. Conséquence pour
+  l'appli 1 :
+  - `appId` différent : ses JWT sont ensuite refusés (perte d'accès, sans usurpation) ;
+  - même `appId`, ou ancien mode sans `appId` : elle appelle les API **avec l'identité de B**.
+- Navigation privée, autre profil ou autre navigateur : cookies distincts, pas d'impact.
+- **CIBA** n'était pas concerné : `POST /connect` est appelé de serveur à serveur (le cookie revient au client
+  HTTP du logiciel, pas à un navigateur partagé), et une session déjà démarrée est refusée (`Reconnect`) au
+  lieu d'être écrasée. Un logiciel qui partagerait une même réserve de cookies entre ses utilisateurs recevrait
+  ce refus : défaut de fonctionnement, pas substitution d'identité.
+
+La correction aligne le code flow sur CIBA (jamais de remplacement des jetons d'une session authentifiée) ; en
+code flow, une session neuve est ouverte plutôt qu'un refus, car le cookie appartient à un navigateur partagé.
+
 `POST /refresh` permet de renouveler l'access token PSC (et les jetons d'API) sans nouvelle authentification. `GET /userinfo` renvoie les claims userinfo PSC de la session, utiles pour alimenter les assertions des API (VIHF) ; les jetons eux-mêmes ne sont jamais exposés.
 
 ## 2. Sécurisation du code flow : code à usage unique et JWT signé
